@@ -33,6 +33,15 @@ import java.io.File
 internal const val POSITION_SAVE_INTERVAL_MS = 5_000L
 
 /**
+ * How long a radio station may sit paused before its stream is closed outright. Without this a
+ * paused station's connection lingered until Android's own idle policy happened to stop the
+ * service (observed ~2 minutes in practice, but that's OS behavior, not a guarantee), so someone
+ * pausing and walking away could hold a stream open for hours. Resuming after this goes straight
+ * to live (see [PlaybackSessionController.restartStationIfStopped]).
+ */
+internal const val PAUSED_STATION_LIMIT_MS = 2 * 60 * 1_000L
+
+/**
  * Owns the playback/session-state orchestration [EasyRadioPlaybackService] used to do entirely
  * inline: publishing [PlaybackStateCompat]/[MediaMetadataCompat] off [player]'s own state,
  * starting playback (including auto-advance and "End of episode" sleep-timer suppression via
@@ -53,6 +62,7 @@ class PlaybackSessionController(
     private val onMetadataChanged: (MediaMetadataCompat) -> Unit,
     private val onPlaybackStarting: () -> Unit,
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val pausedStationLimitMs: Long = PAUSED_STATION_LIMIT_MS,
 ) {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -112,7 +122,12 @@ class PlaybackSessionController(
 
     private var lastStation: StationRequest? = null
 
+    // Counts down while a station is paused; on expiry the stream is closed (see
+    // [PAUSED_STATION_LIMIT_MS]). Null whenever a station isn't currently sitting paused.
+    private var pausedStationJob: Job? = null
+
     fun release() {
+        pausedStationJob = null
         scope.cancel()
     }
 
@@ -183,10 +198,46 @@ class PlaybackSessionController(
         if (currentStationId != null) {
             liveEdge.onPlayingChanged(player.isPlaying, nowMs())
             extras.putAll(LiveOffsetExtras.toBundle(liveEdge.snapshot()))
+            updatePausedStationTimer()
         }
         SleepTimerExtras.write(extras, SleepTimerState(sleepEndsAtMs, sleepAtEndOfEpisode))
         builder.setExtras(extras)
         onPlaybackStateChanged(builder.build())
+    }
+
+    /**
+     * Starts the pause-limit countdown when the current station is sitting paused (user pause or
+     * a suppressed-by-audio-focus pause) with its stream still open, and cancels it as soon as
+     * it's playing again. Idempotent: called on every player event.
+     */
+    private fun updatePausedStationTimer() {
+        val sittingPaused = player.playbackState != Player.STATE_IDLE &&
+            (!player.playWhenReady || player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+        if (!sittingPaused) {
+            pausedStationJob?.cancel()
+            pausedStationJob = null
+            return
+        }
+        if (pausedStationJob != null) return
+        pausedStationJob = scope.launch {
+            delay(pausedStationLimitMs)
+            pausedStationJob = null
+            // Closes the connection; the station stays current so Play can restart it live.
+            player.stop()
+            liveEdge.reset()
+        }
+    }
+
+    /**
+     * If the current station's stream was closed (the pause limit, or an explicit stop), restarts
+     * it live and returns true -- resuming a closed live stream means joining live, never the
+     * stale buffered position. Returns false when there's nothing to restart.
+     */
+    fun restartStationIfStopped(): Boolean {
+        if (currentStationId == null || lastStation == null) return false
+        if (player.playbackState != Player.STATE_IDLE) return false
+        goLive()
+        return true
     }
 
     /**
@@ -279,6 +330,8 @@ class PlaybackSessionController(
         sleepAtEndOfEpisode = false
         currentSkipLastSeconds = skipLastSeconds
         liveEdge.reset()
+        pausedStationJob?.cancel()
+        pausedStationJob = null
         lastStation = stationId?.let { StationRequest(uri, title, artist, artworkUrl, it) }
         restartPositionSaving(episodeId)
         publishMetadata()
