@@ -617,4 +617,81 @@ class PlaybackSessionControllerTest {
         verify { player.setPlaybackParameters(PlaybackParameters(2.0f)) }
         sut.release() // ep2's position-save loop is still running; runs forever otherwise
     }
+
+    // -- Sleep timer (minutes) ---------------------------------------------------------------
+
+    private val minuteMs = 60_000L
+
+    @Test
+    fun `sleep timer pauses playback once the minutes elapse`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+
+        dispatcher.scheduler.advanceTimeBy(5 * minuteMs - 1)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+
+        dispatcher.scheduler.advanceTimeBy(2)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 1) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `starting the sleep timer again restarts the countdown with the same value`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        dispatcher.scheduler.advanceTimeBy(4 * minuteMs)
+        sut.startSleepTimer(5)
+
+        dispatcher.scheduler.advanceTimeBy(2 * minuteMs)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+
+        dispatcher.scheduler.advanceTimeBy(3 * minuteMs + 1)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 1) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `sleep timer set to zero cancels a running timer`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        sut.startSleepTimer(0)
+
+        dispatcher.scheduler.advanceTimeBy(10 * minuteMs)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `arming sleep at end of episode cancels the minutes timer`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        sut.armSleepAtEndOfEpisode()
+
+        dispatcher.scheduler.advanceTimeBy(10 * minuteMs)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `sleep timer keeps running when new media starts playing`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        sut.startPlayback(Uri.parse("https://example.com/stream"), "KFAN FM", "Sports", null, 0L, stationId = "kfan")
+
+        dispatcher.scheduler.advanceTimeBy(5 * minuteMs + 1)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 1) { player.pause() }
+        sut.release()
+    }
 }

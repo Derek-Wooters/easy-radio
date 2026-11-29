@@ -90,6 +90,9 @@ class PlaybackSessionController(
 
     private var positionSaveJob: Job? = null
 
+    // The running minutes-based sleep timer (see startSleepTimer), if any.
+    private var sleepTimerJob: Job? = null
+
     // How far behind live the current radio station is (see LiveEdgeTracker). Only meaningful
     // while currentStationId != null; reset whenever a station (re)starts, which is also exactly
     // what "go live" does.
@@ -360,7 +363,30 @@ class PlaybackSessionController(
     }
 
     fun armSleepAtEndOfEpisode() {
+        // Mutually exclusive with the minutes countdown.
+        cancelSleepTimer()
         sleepAtEndOfEpisode = true
+    }
+
+    /**
+     * Starts (or restarts) the minutes-based sleep timer: pauses playback once [minutes] elapse.
+     * Lives here, in the service, rather than in the Activity so it still fires when the UI is
+     * gone or the screen is off. A non-positive [minutes] just cancels any running timer.
+     */
+    fun startSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        if (minutes <= 0) return
+        sleepAtEndOfEpisode = false
+        sleepTimerJob = scope.launch {
+            delay(minutes * 60_000L)
+            sleepTimerJob = null
+            player.pause()
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
     }
 
     // -- Browse tree (Android Auto / Automotive) --------------------------------------------
