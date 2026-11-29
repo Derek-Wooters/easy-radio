@@ -64,6 +64,7 @@ import com.easyradio.core.model.Podcast
 import com.easyradio.core.media.isBehindLive
 import com.easyradio.core.model.RadioStation
 import com.easyradio.app.ui.rememberBehindLiveMs
+import com.easyradio.app.ui.rememberSleepTimerLabel
 import com.easyradio.core.network.radiobrowser.RadioBrowserApiFactory
 import com.easyradio.core.network.radiobrowser.RadioStationRepository
 import kotlinx.coroutines.delay
@@ -305,6 +306,7 @@ class MainActivity : ComponentActivity() {
             EasyRadioTheme(darkTheme = settings.themeMode.resolveDarkTheme(isSystemInDarkTheme())) {
                 val playing = sessionConnection.uiState == PlaybackUiState.PLAYING || sessionConnection.uiState == PlaybackUiState.BUFFERING
                 val behindLiveMs = rememberBehindLiveMs(sessionConnection.liveOffset)
+                val sleepTimerLabel = rememberSleepTimerLabel(sessionConnection.sleepTimer)
                 val behindLive = isBehindLive(behindLiveMs)
                 val goLive: () -> Unit = {
                     sessionConnection.controller?.transportControls
@@ -541,6 +543,7 @@ class MainActivity : ComponentActivity() {
                                 skipForwardSeconds = settings.skipForwardSeconds,
                                 onSpeedClick = ::cyclePlaybackSpeed,
                                 onSleepTimerClick = { showSleepTimerPicker = true },
+                                sleepTimerLabel = sleepTimerLabel,
                                 onQueueClick = { showQueue = true; onCollapse() },
                                 chapters = currentChapters,
                                 onChapterClick = { chapter ->

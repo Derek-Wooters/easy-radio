@@ -34,6 +34,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -693,5 +695,48 @@ class PlaybackSessionControllerTest {
         dispatcher.scheduler.runCurrent()
         verify(exactly = 1) { player.pause() }
         sut.release()
+    }
+
+    @Test
+    fun `sleep timer publishes its end time and clears it when it fires`() {
+        var published: PlaybackStateCompat? = null
+        var clock = 1_000L
+        val sut = controller(fakePlayer(), onPlaybackStateChanged = { published = it }, nowMs = { clock })
+
+        sut.startSleepTimer(5)
+        assertEquals(1_000L + 5 * minuteMs, SleepTimerExtras.fromBundle(published?.extras)?.endsAtMs)
+
+        clock += 5 * minuteMs
+        dispatcher.scheduler.advanceTimeBy(5 * minuteMs + 1)
+        dispatcher.scheduler.runCurrent()
+        assertNull(SleepTimerExtras.fromBundle(published?.extras))
+        sut.release()
+    }
+
+    @Test
+    fun `cancelling the sleep timer clears the published countdown`() {
+        var published: PlaybackStateCompat? = null
+        val sut = controller(fakePlayer(), onPlaybackStateChanged = { published = it })
+        sut.startSleepTimer(5)
+        sut.startSleepTimer(0)
+        assertNull(SleepTimerExtras.fromBundle(published?.extras))
+        sut.release()
+    }
+
+    @Test
+    fun `arming end of episode is published`() {
+        var published: PlaybackStateCompat? = null
+        val sut = controller(fakePlayer(), onPlaybackStateChanged = { published = it })
+        sut.armSleepAtEndOfEpisode()
+        assertEquals(SleepTimerState(null, true), SleepTimerExtras.fromBundle(published?.extras))
+        sut.release()
+    }
+
+    @Test
+    fun `remaining sleep time formats as minutes and seconds, rounding up`() {
+        assertEquals("4:32", SleepTimerExtras.formatRemaining(4 * minuteMs + 32_000))
+        assertEquals("0:01", SleepTimerExtras.formatRemaining(1))
+        assertEquals("1:04:32", SleepTimerExtras.formatRemaining(64 * minuteMs + 32_000))
+        assertEquals("0:00", SleepTimerExtras.formatRemaining(-5))
     }
 }

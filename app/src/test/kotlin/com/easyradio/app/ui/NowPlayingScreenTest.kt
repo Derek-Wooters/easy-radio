@@ -268,4 +268,30 @@ class NowPlayingScreenTest {
 
         assert(seekedTo == 0.75f) { "Expected onSeek to fire with the released slider fraction, was $seekedTo" }
     }
+
+    @Test
+    fun `podcast header shows the sleep countdown beside the sleep timer icon`() {
+        composeTestRule.setContent {
+            NowPlayingScreen(
+                topLabel = "The Daily",
+                title = "Episode",
+                subtitle = "NYT",
+                imageUrl = null,
+                tintSeed = "p1",
+                isLive = false,
+                isPlaying = true,
+                progress = 0.1f,
+                positionLabel = "0:10",
+                durationLabel = "1:00",
+                speedLabel = "1.0x",
+                onCollapse = {},
+                onPlayPause = {},
+                onSleepTimerClick = {},
+                sleepTimerLabel = "4:32",
+            )
+        }
+
+        composeTestRule.onNodeWithText("4:32").assertExists()
+        composeTestRule.onNodeWithContentDescription("Sleep timer").assertExists()
+    }
 }

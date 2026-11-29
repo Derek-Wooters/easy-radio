@@ -92,6 +92,7 @@ fun NowPlayingScreen(
     skipForwardSeconds: Int = 30,
     onSpeedClick: (() -> Unit)? = null,
     onSleepTimerClick: (() -> Unit)? = null,
+    sleepTimerLabel: String? = null,
     onQueueClick: (() -> Unit)? = null,
     isFavorite: Boolean = false,
     onFavoriteClick: (() -> Unit)? = null,
@@ -155,8 +156,17 @@ fun NowPlayingScreen(
                     modifier = Modifier.weight(1f),
                 )
                 when {
-                    onSleepTimerClick != null -> IconButton(onClick = onSleepTimerClick) {
-                        Icon(Icons.Filled.Bedtime, contentDescription = "Sleep timer")
+                    onSleepTimerClick != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (sleepTimerLabel != null) {
+                            Text(
+                                text = sleepTimerLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        IconButton(onClick = onSleepTimerClick) {
+                            Icon(Icons.Filled.Bedtime, contentDescription = "Sleep timer")
+                        }
                     }
                     onQueueClick != null -> IconButton(onClick = onQueueClick) {
                         Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Up Next")

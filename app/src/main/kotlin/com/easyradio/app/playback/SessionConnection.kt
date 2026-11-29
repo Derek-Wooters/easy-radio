@@ -42,10 +42,15 @@ class SessionConnection(
     var liveOffset: LiveOffset? by mutableStateOf(null)
         private set
 
+    /** The running sleep timer (minutes countdown or armed end-of-episode), or null. */
+    var sleepTimer: SleepTimerState? by mutableStateOf(null)
+        private set
+
     private val callback = object : MediaControllerCompat.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
             uiState = LegacyPlaybackStateMapper.toUiState(state?.state)
             liveOffset = LiveOffsetExtras.fromBundle(state?.extras)
+            sleepTimer = SleepTimerExtras.fromBundle(state?.extras)
         }
 
         // The service can advance to the next queued episode on its own (auto-advance when one
@@ -64,6 +69,7 @@ class SessionConnection(
         override fun onSessionReady() {
             uiState = LegacyPlaybackStateMapper.toUiState(controller?.playbackState?.state)
             liveOffset = LiveOffsetExtras.fromBundle(controller?.playbackState?.extras)
+            sleepTimer = SleepTimerExtras.fromBundle(controller?.playbackState?.extras)
             onNowPlayingMediaIdChanged(controller?.metadata?.getString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID))
         }
 
@@ -81,6 +87,7 @@ class SessionConnection(
             controller = null
             uiState = PlaybackUiState.IDLE
             liveOffset = null
+            sleepTimer = null
             this@SessionConnection.onSessionDestroyed()
         }
     }
@@ -99,6 +106,7 @@ class SessionConnection(
         // ever told MainActivity what was playing). Sync both immediately instead of waiting.
         uiState = LegacyPlaybackStateMapper.toUiState(newController.playbackState?.state)
         liveOffset = LiveOffsetExtras.fromBundle(newController.playbackState?.extras)
+        sleepTimer = SleepTimerExtras.fromBundle(newController.playbackState?.extras)
         onNowPlayingMediaIdChanged(newController.metadata?.getString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID))
     }
 
