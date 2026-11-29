@@ -370,6 +370,9 @@ class EasyRadioPlaybackService : MediaBrowserServiceCompat() {
     private inner class SessionCallback : MediaSessionCompat.Callback() {
         override fun onPlay() {
             ensureStarted()
+            // A station whose stream was closed (paused past the limit, or stopped) restarts at
+            // the live edge rather than resuming a stale buffer.
+            if (sessionController.restartStationIfStopped()) return
             // onStop() (ACTION_STOP, e.g. the notification's delete intent) calls player.stop(),
             // which transitions to STATE_IDLE -- Media3's contract is that an idle player needs
             // prepare() again before play() has any effect, but this just called play() directly.

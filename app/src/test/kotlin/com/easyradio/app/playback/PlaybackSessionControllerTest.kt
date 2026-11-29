@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -122,6 +123,22 @@ class PlaybackSessionControllerTest {
         Dispatchers.resetMain()
     }
 
+    /** A relaxed player whose play/pause/idle state the test flips directly. */
+    private class MutablePlayer {
+        var playWhenReady = true
+        var playbackState = Player.STATE_READY
+        val mock: Player = mockk(relaxed = true)
+
+        init {
+            every { mock.playerError } returns null
+            every { mock.playbackState } answers { playbackState }
+            every { mock.playWhenReady } answers { playWhenReady }
+            every { mock.isPlaying } answers { playWhenReady && playbackState == Player.STATE_READY }
+            every { mock.playbackParameters } returns PlaybackParameters(1.0f)
+            every { mock.stop() } answers { playbackState = Player.STATE_IDLE }
+        }
+    }
+
     private fun fakePlayer(
         hasError: Boolean = false,
         playbackState: Int = Player.STATE_READY,
@@ -150,6 +167,7 @@ class PlaybackSessionControllerTest {
         onMetadataChanged: (MediaMetadataCompat) -> Unit = {},
         onPlaybackStarting: () -> Unit = {},
         nowMs: () -> Long = { 0L },
+        pausedStationLimitMs: Long = 120_000L,
     ) = PlaybackSessionController(
         player = player,
         repository = repository,
@@ -157,7 +175,80 @@ class PlaybackSessionControllerTest {
         onMetadataChanged = onMetadataChanged,
         onPlaybackStarting = onPlaybackStarting,
         nowMs = nowMs,
+        pausedStationLimitMs = pausedStationLimitMs,
     )
+
+    @Test
+    fun `a station paused past the limit has its stream closed`() = runTest(dispatcher) {
+        val p = MutablePlayer()
+        val sut = controller(p.mock)
+        sut.startPlayback(Uri.parse("https://example.com/stream"), "KFAN FM", "Sports", null, 0L, stationId = "kfan")
+        sut.publishPlaybackState()
+        p.playWhenReady = false
+        sut.publishPlaybackState()
+
+        advanceTimeBy(119_000L)
+        verify(exactly = 0) { p.mock.stop() }
+        advanceTimeBy(2_000L)
+
+        verify(exactly = 1) { p.mock.stop() }
+    }
+
+    @Test
+    fun `resuming before the limit keeps the stream open`() = runTest(dispatcher) {
+        val p = MutablePlayer()
+        val sut = controller(p.mock)
+        sut.startPlayback(Uri.parse("https://example.com/stream"), "KFAN FM", "Sports", null, 0L, stationId = "kfan")
+        sut.publishPlaybackState()
+        p.playWhenReady = false
+        sut.publishPlaybackState()
+        advanceTimeBy(60_000L)
+        p.playWhenReady = true
+        sut.publishPlaybackState()
+
+        advanceTimeBy(300_000L)
+
+        verify(exactly = 0) { p.mock.stop() }
+    }
+
+    @Test
+    fun `a paused podcast episode is never closed by the station limit`() = runTest(dispatcher) {
+        val p = MutablePlayer()
+        val sut = controller(p.mock)
+        sut.startPlayback(Uri.parse("https://example.com/ep.mp3"), "Ep", "Pod", null, 0L, episodeId = "e1", podcastId = "p1")
+        p.playWhenReady = false
+        sut.publishPlaybackState()
+
+        advanceTimeBy(600_000L)
+
+        verify(exactly = 0) { p.mock.stop() }
+        sut.release() // stops the episode's endless position-save loop so runTest can finish
+    }
+
+    @Test
+    fun `playing a station after it was closed restarts it live`() = runTest(dispatcher) {
+        val p = MutablePlayer()
+        val sut = controller(p.mock)
+        sut.startPlayback(Uri.parse("https://example.com/stream"), "KFAN FM", "Sports", null, 0L, stationId = "kfan")
+        sut.publishPlaybackState()
+        p.playWhenReady = false
+        sut.publishPlaybackState()
+        advanceTimeBy(121_000L) // limit hit: player.stop() -> IDLE
+
+        val restarted = sut.restartStationIfStopped()
+
+        assertThat(restarted).isTrue()
+        verify(exactly = 2) { p.mock.setMediaItem(any(), 0L) } // original start + restart at live
+    }
+
+    @Test
+    fun `restartStationIfStopped does nothing while the stream is still open`() {
+        val p = MutablePlayer()
+        val sut = controller(p.mock)
+        sut.startPlayback(Uri.parse("https://example.com/stream"), "KFAN FM", "Sports", null, 0L, stationId = "kfan")
+
+        assertThat(sut.restartStationIfStopped()).isFalse()
+    }
 
     @Test
     fun `a paused station reports how far behind live it is`() {
