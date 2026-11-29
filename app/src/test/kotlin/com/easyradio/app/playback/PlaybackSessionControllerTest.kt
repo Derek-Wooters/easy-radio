@@ -34,6 +34,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -616,5 +618,125 @@ class PlaybackSessionControllerTest {
 
         verify { player.setPlaybackParameters(PlaybackParameters(2.0f)) }
         sut.release() // ep2's position-save loop is still running; runs forever otherwise
+    }
+
+    // -- Sleep timer (minutes) ---------------------------------------------------------------
+
+    private val minuteMs = 60_000L
+
+    @Test
+    fun `sleep timer pauses playback once the minutes elapse`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+
+        dispatcher.scheduler.advanceTimeBy(5 * minuteMs - 1)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+
+        dispatcher.scheduler.advanceTimeBy(2)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 1) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `starting the sleep timer again restarts the countdown with the same value`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        dispatcher.scheduler.advanceTimeBy(4 * minuteMs)
+        sut.startSleepTimer(5)
+
+        dispatcher.scheduler.advanceTimeBy(2 * minuteMs)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+
+        dispatcher.scheduler.advanceTimeBy(3 * minuteMs + 1)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 1) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `sleep timer set to zero cancels a running timer`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        sut.startSleepTimer(0)
+
+        dispatcher.scheduler.advanceTimeBy(10 * minuteMs)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `arming sleep at end of episode cancels the minutes timer`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        sut.armSleepAtEndOfEpisode()
+
+        dispatcher.scheduler.advanceTimeBy(10 * minuteMs)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 0) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `sleep timer keeps running when new media starts playing`() {
+        val player = fakePlayer()
+        val sut = controller(player)
+        sut.startSleepTimer(5)
+        sut.startPlayback(Uri.parse("https://example.com/stream"), "KFAN FM", "Sports", null, 0L, stationId = "kfan")
+
+        dispatcher.scheduler.advanceTimeBy(5 * minuteMs + 1)
+        dispatcher.scheduler.runCurrent()
+        verify(exactly = 1) { player.pause() }
+        sut.release()
+    }
+
+    @Test
+    fun `sleep timer publishes its end time and clears it when it fires`() {
+        var published: PlaybackStateCompat? = null
+        var clock = 1_000L
+        val sut = controller(fakePlayer(), onPlaybackStateChanged = { published = it }, nowMs = { clock })
+
+        sut.startSleepTimer(5)
+        assertEquals(1_000L + 5 * minuteMs, SleepTimerExtras.fromBundle(published?.extras)?.endsAtMs)
+
+        clock += 5 * minuteMs
+        dispatcher.scheduler.advanceTimeBy(5 * minuteMs + 1)
+        dispatcher.scheduler.runCurrent()
+        assertNull(SleepTimerExtras.fromBundle(published?.extras))
+        sut.release()
+    }
+
+    @Test
+    fun `cancelling the sleep timer clears the published countdown`() {
+        var published: PlaybackStateCompat? = null
+        val sut = controller(fakePlayer(), onPlaybackStateChanged = { published = it })
+        sut.startSleepTimer(5)
+        sut.startSleepTimer(0)
+        assertNull(SleepTimerExtras.fromBundle(published?.extras))
+        sut.release()
+    }
+
+    @Test
+    fun `arming end of episode is published`() {
+        var published: PlaybackStateCompat? = null
+        val sut = controller(fakePlayer(), onPlaybackStateChanged = { published = it })
+        sut.armSleepAtEndOfEpisode()
+        assertEquals(SleepTimerState(null, true), SleepTimerExtras.fromBundle(published?.extras))
+        sut.release()
+    }
+
+    @Test
+    fun `remaining sleep time formats as minutes and seconds, rounding up`() {
+        assertEquals("4:32", SleepTimerExtras.formatRemaining(4 * minuteMs + 32_000))
+        assertEquals("0:01", SleepTimerExtras.formatRemaining(1))
+        assertEquals("1:04:32", SleepTimerExtras.formatRemaining(64 * minuteMs + 32_000))
+        assertEquals("0:00", SleepTimerExtras.formatRemaining(-5))
     }
 }

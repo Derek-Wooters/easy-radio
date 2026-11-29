@@ -51,6 +51,8 @@ import androidx.lifecycle.lifecycleScope
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.session.MediaControllerCompat
 import com.easyradio.app.playback.ACTION_SLEEP_AT_END_OF_EPISODE
+import com.easyradio.app.playback.ACTION_START_SLEEP_TIMER
+import com.easyradio.app.playback.EXTRA_SLEEP_MINUTES
 import com.easyradio.app.playback.EasyRadioPlaybackService
 import com.easyradio.core.media.MediaBrowseTree
 import com.easyradio.app.ui.PodcastsScreen
@@ -62,16 +64,15 @@ import com.easyradio.core.model.Podcast
 import com.easyradio.core.media.isBehindLive
 import com.easyradio.core.model.RadioStation
 import com.easyradio.app.ui.rememberBehindLiveMs
+import com.easyradio.app.ui.rememberSleepTimerLabel
 import com.easyradio.core.network.radiobrowser.RadioBrowserApiFactory
 import com.easyradio.core.network.radiobrowser.RadioStationRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import android.os.SystemClock
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import com.easyradio.app.ui.SettingsScreen
-import com.easyradio.core.media.SleepTimer
 import com.easyradio.core.model.AppSettings
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -302,21 +303,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(settings.sleepTimerMinutes) {
-                val minutes = settings.sleepTimerMinutes
-                if (minutes > 0) {
-                    val start = SystemClock.elapsedRealtime()
-                    val durationMs = minutes * 60_000L
-                    while (!SleepTimer.isExpired(start, durationMs, SystemClock.elapsedRealtime())) {
-                        delay(1_000)
-                    }
-                    sessionConnection.controller?.transportControls?.pause()
-                }
-            }
-
             EasyRadioTheme(darkTheme = settings.themeMode.resolveDarkTheme(isSystemInDarkTheme())) {
                 val playing = sessionConnection.uiState == PlaybackUiState.PLAYING || sessionConnection.uiState == PlaybackUiState.BUFFERING
                 val behindLiveMs = rememberBehindLiveMs(sessionConnection.liveOffset)
+                val sleepTimerLabel = rememberSleepTimerLabel(sessionConnection.sleepTimer)
                 val behindLive = isBehindLive(behindLiveMs)
                 val goLive: () -> Unit = {
                     sessionConnection.controller?.transportControls
@@ -364,17 +354,19 @@ class MainActivity : ComponentActivity() {
                             Column {
                                 listOf(0, 5, 15, 30, 45, 60).forEach { minutes ->
                                     TextButton(onClick = {
-                                        lifecycleScope.launch { settingsRepository.setSleepTimerMinutes(minutes) }
+                                        // The countdown runs in the playback service (0 = Off
+                                        // cancels it) so it fires even if this UI goes away.
+                                        sessionConnection.controller?.transportControls?.sendCustomAction(
+                                            ACTION_START_SLEEP_TIMER,
+                                            Bundle().apply { putInt(EXTRA_SLEEP_MINUTES, minutes) },
+                                        )
                                         showSleepTimerPicker = false
                                     }) {
                                         Text(if (minutes == 0) "Off" else "$minutes min")
                                     }
                                 }
                                 TextButton(onClick = {
-                                    // Mutually exclusive with the minutes-based countdown above --
-                                    // clear any running one so it can't also fire later and pause
-                                    // (again, redundantly) after this episode has already stopped.
-                                    lifecycleScope.launch { settingsRepository.setSleepTimerMinutes(0) }
+                                    // The service cancels any running minutes countdown itself.
                                     sessionConnection.controller?.transportControls?.sendCustomAction(ACTION_SLEEP_AT_END_OF_EPISODE, null)
                                     showSleepTimerPicker = false
                                 }) {
@@ -551,6 +543,7 @@ class MainActivity : ComponentActivity() {
                                 skipForwardSeconds = settings.skipForwardSeconds,
                                 onSpeedClick = ::cyclePlaybackSpeed,
                                 onSleepTimerClick = { showSleepTimerPicker = true },
+                                sleepTimerLabel = sleepTimerLabel,
                                 onQueueClick = { showQueue = true; onCollapse() },
                                 chapters = currentChapters,
                                 onChapterClick = { chapter ->

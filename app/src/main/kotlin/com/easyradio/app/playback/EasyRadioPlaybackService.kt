@@ -86,6 +86,13 @@ const val EXTRA_PLAYBACK_SPEED = "com.easyradio.app.EXTRA_PLAYBACK_SPEED"
 const val ACTION_SLEEP_AT_END_OF_EPISODE = "com.easyradio.app.ACTION_SLEEP_AT_END_OF_EPISODE"
 
 /**
+ * Custom action starting the minutes-based sleep timer in the service (so it survives the UI
+ * going away); [EXTRA_SLEEP_MINUTES] of 0 cancels it.
+ */
+const val ACTION_START_SLEEP_TIMER = "com.easyradio.app.ACTION_START_SLEEP_TIMER"
+const val EXTRA_SLEEP_MINUTES = "com.easyradio.app.EXTRA_SLEEP_MINUTES"
+
+/**
  * Custom action sent by [MainActivity]'s "Go live" button: restart the current radio station at
  * the live edge, leaving the buffered (behind-live) position behind.
  */
@@ -436,6 +443,8 @@ class EasyRadioPlaybackService : MediaBrowserServiceCompat() {
         override fun onCustomAction(action: String, extras: Bundle?) {
             when (action) {
                 ACTION_SLEEP_AT_END_OF_EPISODE -> sessionController.armSleepAtEndOfEpisode()
+                ACTION_START_SLEEP_TIMER ->
+                    sessionController.startSleepTimer(extras?.getInt(EXTRA_SLEEP_MINUTES, 0) ?: 0)
                 ACTION_GO_LIVE -> sessionController.goLive()
             }
         }
