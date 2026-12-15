@@ -47,7 +47,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.session.MediaControllerCompat
 import com.easyradio.app.playback.ACTION_SLEEP_AT_END_OF_EPISODE
@@ -280,25 +282,32 @@ class MainActivity : ComponentActivity() {
                 val controller = sessionConnection.controller
                 val episode = currentEpisode
                 if (episode != null) {
-                    while (true) {
-                        if (controller != null && sessionConnection.uiState != PlaybackUiState.IDLE) {
-                            positionMs = controllerPositionMs(controller).coerceAtLeast(0)
-                            durationMs = controllerDurationMs(controller).coerceAtLeast(0)
-                        } else {
-                            // The live session can genuinely have nothing loaded right after
-                            // reconnecting (e.g. the service was torn down while the app was
-                            // backgrounded and reconnected fresh) -- its own position/duration
-                            // read 0/0 in that state, which made the progress bar look broken
-                            // (reset to the very start) despite a real, resumable position
-                            // existing. Show the app's own saved position/known duration instead
-                            // until something's actually loaded and playing again -- checked
-                            // every tick, not just once, so a later resumeOrRestartEpisode() tap
-                            // (which reuses this same controller, just with real media loaded)
-                            // switches back to live polling without needing this effect to restart.
-                            positionMs = podcastRepository.lastPosition(episode.id)
-                            durationMs = (episode.durationSeconds ?: 0) * 1_000L
+                    // Poll only while the UI is on screen. This drives the progress bar, so once the
+                    // app is backgrounded nobody sees it -- yet the loop kept waking the CPU once a
+                    // second (and, with no controller connected in the background, ran a database
+                    // query each time) for as long as the process lived. repeatOnLifecycle also
+                    // refreshes straight away when the app comes back into view.
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (true) {
+                            if (controller != null && sessionConnection.uiState != PlaybackUiState.IDLE) {
+                                positionMs = controllerPositionMs(controller).coerceAtLeast(0)
+                                durationMs = controllerDurationMs(controller).coerceAtLeast(0)
+                            } else {
+                                // The live session can genuinely have nothing loaded right after
+                                // reconnecting (e.g. the service was torn down while the app was
+                                // backgrounded and reconnected fresh) -- its own position/duration
+                                // read 0/0 in that state, which made the progress bar look broken
+                                // (reset to the very start) despite a real, resumable position
+                                // existing. Show the app's own saved position/known duration instead
+                                // until something's actually loaded and playing again -- checked
+                                // every tick, not just once, so a later resumeOrRestartEpisode() tap
+                                // (which reuses this same controller, just with real media loaded)
+                                // switches back to live polling without needing this effect to restart.
+                                positionMs = podcastRepository.lastPosition(episode.id)
+                                durationMs = (episode.durationSeconds ?: 0) * 1_000L
+                            }
+                            delay(1_000)
                         }
-                        delay(1_000)
                     }
                 }
             }
