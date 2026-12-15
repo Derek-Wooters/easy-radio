@@ -125,8 +125,13 @@ class EasyRadioPlaybackService : MediaBrowserServiceCompat() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var sessionController: PlaybackSessionController
     private lateinit var wearStatePublisher: WearStatePublisher
+    private lateinit var listeningTimeTracker: ListeningTimeTracker
     private lateinit var notificationManager: NotificationManager
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    // Deliberately not cancelled in onDestroy: the last "listened N seconds" write is launched just
+    // as the service shuts down and must still be allowed to finish. It idles at zero cost.
+    private val listeningStatsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var audioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var voiceBoostEnabled: Boolean = false
@@ -196,6 +201,12 @@ class EasyRadioPlaybackService : MediaBrowserServiceCompat() {
             onPlaybackStarting = ::ensureStarted,
         )
 
+        val listeningStats = EasyRadioGraph.listeningStats(applicationContext)
+        listeningTimeTracker = ListeningTimeTracker(
+            scope = listeningStatsScope,
+            record = listeningStats::addListenedSeconds,
+        )
+
         player.addListener(PlayerEventListener())
 
         wearStatePublisher = WearStatePublisher(this, player).also { it.attach() }
@@ -243,6 +254,9 @@ class EasyRadioPlaybackService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        // Record whatever has been listened to so far; releasing the player below will not
+        // necessarily report a final isPlaying=false first.
+        listeningTimeTracker.onPlayingChanged(false)
         loudnessEnhancer?.release()
         wearStatePublisher.detach()
         sessionController.release()
@@ -281,6 +295,10 @@ class EasyRadioPlaybackService : MediaBrowserServiceCompat() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             sessionController.onPlayerPlaybackStateChanged(playbackState)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            listeningTimeTracker.onPlayingChanged(isPlaying)
         }
     }
 
