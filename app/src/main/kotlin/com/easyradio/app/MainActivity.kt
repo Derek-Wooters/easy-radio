@@ -86,7 +86,6 @@ private enum class AppTab(val label: String, val icon: ImageVector) {
     PLAYLISTS("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay),
 }
 
-private const val PODCAST_POSITION_SAVE_INTERVAL_MS = 5_000L
 private val PLAYBACK_SPEEDS = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
 // Must cover NowPlayingBar's own rendered content within this single sheetPeekHeight
@@ -259,15 +258,6 @@ class MainActivity : ComponentActivity() {
                 // default above, so a returning user never sees a flash of onboarding while
                 // the real "already completed" value is still loading.
                 showOnboarding = !settingsRepository.settings.first().hasCompletedOnboarding
-            }
-
-            LaunchedEffect(Unit) {
-                while (true) {
-                    delay(PODCAST_POSITION_SAVE_INTERVAL_MS)
-                    if (sessionConnection.uiState == PlaybackUiState.PLAYING) {
-                        listeningStatsRepository.addListenedSeconds(PODCAST_POSITION_SAVE_INTERVAL_MS / 1_000)
-                    }
-                }
             }
 
             LaunchedEffect(currentEpisode?.id) {
