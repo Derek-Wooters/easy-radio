@@ -288,7 +288,9 @@ class PlaybackSessionController(
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setArtist(artist)
-                    .setArtworkUri(artworkUrl?.let { Uri.parse(it) })
+                    // iHeart artwork URLs carry unescaped "(" and ")" in the query, which System UI
+                    // rejects as an invalid album art URI, so escape them before parsing.
+                    .setArtworkUri(artworkUrl?.let { Uri.parse(it.replace("(", "%28").replace(")", "%29")) })
                     .build(),
             )
             .build()
