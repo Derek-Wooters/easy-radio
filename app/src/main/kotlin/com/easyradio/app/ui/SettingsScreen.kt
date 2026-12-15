@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -18,9 +20,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.easyradio.core.model.AppSettings
 import com.easyradio.core.model.DownloadQuality
@@ -37,6 +42,8 @@ import com.easyradio.core.model.ThemeMode
 private val THEME_ORDER = listOf(ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.SYSTEM)
 private val SLEEP_TIMER_OPTIONS = listOf(0, 5, 15, 30, 45, 60)
 private val SKIP_SECONDS_OPTIONS = listOf(5, 10, 15, 30, 45, 60)
+private val SKIP_FORWARD_OPTIONS = listOf(15, 30, 60, 120)
+private const val SKIP_CUSTOM_MAX_SECONDS = 600
 
 @Composable
 fun SettingsScreen(
@@ -172,11 +179,8 @@ fun SettingsScreen(
             display = { "$it sec" },
             onSelect = onSkipBackSecondsChange,
         )
-        ValueRow(
-            label = "Skip forward",
+        SkipForwardRow(
             value = settings.skipForwardSeconds,
-            options = SKIP_SECONDS_OPTIONS,
-            display = { "$it sec" },
             onSelect = onSkipForwardSecondsChange,
         )
         SwitchRow(
@@ -271,6 +275,92 @@ private fun <T> ValueRow(
         }
     }
 }
+
+/**
+ * Skip-forward picker: a few presets plus "Custom…" for an exact number of seconds. A previously
+ * saved value that isn't a preset (e.g. 45 sec from the old list) is still shown as-is.
+ */
+@Composable
+private fun SkipForwardRow(value: Int, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var showCustomDialog by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = true }
+            .padding(vertical = 12.dp),
+    ) {
+        Text("Skip forward", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(
+            text = skipSecondsLabel(value),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SKIP_FORWARD_OPTIONS.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(skipSecondsLabel(option)) },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Custom…") },
+                onClick = {
+                    expanded = false
+                    showCustomDialog = true
+                },
+            )
+        }
+    }
+    if (showCustomDialog) {
+        CustomSkipDialog(
+            title = "Custom skip forward",
+            initialSeconds = value,
+            onConfirm = {
+                onSelect(it)
+                showCustomDialog = false
+            },
+            onDismiss = { showCustomDialog = false },
+        )
+    }
+}
+
+@Composable
+internal fun CustomSkipDialog(
+    title: String,
+    initialSeconds: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(initialSeconds.toString()) }
+    val seconds = text.toIntOrNull()?.takeIf { it in 1..SKIP_CUSTOM_MAX_SECONDS }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { input -> text = input.filter(Char::isDigit).take(3) },
+                label = { Text("Seconds") },
+                supportingText = { Text("1 to $SKIP_CUSTOM_MAX_SECONDS seconds") },
+                isError = seconds == null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { seconds?.let(onConfirm) }, enabled = seconds != null) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+internal fun skipSecondsLabel(seconds: Int): String =
+    if (seconds >= 60 && seconds % 60 == 0) "${seconds / 60} min" else "$seconds sec"
 
 private fun ThemeMode.displayName(): String = when (this) {
     ThemeMode.SYSTEM -> "System"
