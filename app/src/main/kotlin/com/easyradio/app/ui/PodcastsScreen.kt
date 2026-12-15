@@ -1075,15 +1075,21 @@ private fun PodcastOptionRow(label: String, checked: Boolean, onCheckedChange: (
     }
 }
 
-private val SKIP_INTRO_OUTRO_SECONDS_OPTIONS = listOf(0, 5, 10, 15, 20, 30, 45, 60)
+private val SKIP_INTRO_OUTRO_SECONDS_OPTIONS = listOf(0, 15, 30, 60, 120)
 
 /**
  * A label with a tappable current value that opens a dropdown of seconds options (0 = off), for
  * this podcast's "skip first"/"skip last" (auto intro/outro skip) -- see [IntroOutroSkip].
+ * The menu also ends in "Custom…" for an exact number of seconds.
  */
 @Composable
-private fun PodcastSkipOptionRow(label: String, seconds: Int, onSelect: (Int) -> Unit) {
+private fun PodcastSkipOptionRow(
+    label: String,
+    seconds: Int,
+    onSelect: (Int) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
+    var showCustomDialog by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1094,21 +1100,39 @@ private fun PodcastSkipOptionRow(label: String, seconds: Int, onSelect: (Int) ->
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Text(
-            text = if (seconds == 0) "Off" else "$seconds sec",
+            text = if (seconds == 0) "Off" else skipSecondsLabel(seconds),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.primary,
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             SKIP_INTRO_OUTRO_SECONDS_OPTIONS.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(if (option == 0) "Off" else "$option sec") },
+                    text = { Text(if (option == 0) "Off" else skipSecondsLabel(option)) },
                     onClick = {
                         onSelect(option)
                         expanded = false
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text("Custom…") },
+                onClick = {
+                    expanded = false
+                    showCustomDialog = true
+                },
+            )
         }
+    }
+    if (showCustomDialog) {
+        CustomSkipDialog(
+            title = "Custom $label",
+            initialSeconds = seconds.takeIf { it > 0 } ?: 30,
+            onConfirm = {
+                onSelect(it)
+                showCustomDialog = false
+            },
+            onDismiss = { showCustomDialog = false },
+        )
     }
 }
 
