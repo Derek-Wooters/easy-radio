@@ -207,7 +207,12 @@ class PlaybackSessionController(
             MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ART_URI, currentArtworkUrl)
+                // content:// for the same reason as the MediaItem's artwork in startPlayback: System
+                // UI rejects remote http(s) artwork uris.
+                .putString(
+                    MediaMetadataCompat.METADATA_KEY_ART_URI,
+                    currentArtworkUrl?.let { ArtworkContentProvider.uriFor(it).toString() },
+                )
                 .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaId)
                 .apply { durationMs?.let { putLong(MediaMetadataCompat.METADATA_KEY_DURATION, it) } }
                 .build(),
@@ -288,9 +293,10 @@ class PlaybackSessionController(
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setArtist(artist)
-                    // iHeart artwork URLs carry unescaped "(" and ")" in the query, which System UI
-                    // rejects as an invalid album art URI, so escape them before parsing.
-                    .setArtworkUri(artworkUrl?.let { Uri.parse(it.replace("(", "%28").replace(")", "%29")) })
+                    // System UI only accepts content:// artwork uris (a remote http(s) one is logged as
+                    // "Invalid album art uri" and no artwork is shown), so wrap the web url in the
+                    // artwork provider's content:// uri, the same one the browse tree uses for Auto.
+                    .setArtworkUri(artworkUrl?.let { ArtworkContentProvider.uriFor(it) })
                     .build(),
             )
             .build()
