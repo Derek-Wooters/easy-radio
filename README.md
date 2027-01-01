@@ -70,6 +70,23 @@ docs/           Design references, tech-stack notes, future-enhancements log
 
 Requires a `local.properties` with your Android SDK location (standard Android Studio setup). No API keys are needed — Radio-Browser and the iTunes Search API are both key-less.
 
+## Self-hosted podcast search (optional)
+
+Apple's podcast search often misses partial or misspelled names. To get better results, you can
+run your own search server with [podcast-api](https://github.com/Derek-Wooters/podcast-api), a
+small Go service built on the free [Podcast Index](https://podcastindex.org) database.
+
+1. Set up the server by following the
+   [podcast-api README](https://github.com/Derek-Wooters/podcast-api#readme). It includes scripts
+   for Debian with Tailscale, and needs about 20 GB of free disk.
+2. Make sure your phone can reach it over **https** (Android blocks plain http).
+3. Add the address to `local.properties`, then rebuild the app:
+
+       podcastApiUrl=https://your-server.example:8443
+
+Without this setting the app uses Apple's search. With it, Apple is still used when your server
+can't be reached or has no match.
+
 ## Testing
 
 ```
@@ -79,12 +96,3 @@ Requires a `local.properties` with your Android SDK location (standard Android S
 ## License
 
 Mozilla Public License 2.0 — see [`LICENSE`](LICENSE).
-
-## Self-hosted podcast search (optional)
-
-Run [podcast-api](https://github.com/Derek-Wooters/podcast-api), then add its https address to
-`local.properties` and rebuild:
-
-    podcastApiUrl=https://your-server.example:8443
-
-The app falls back to Apple when the server can't be reached or has no match.
