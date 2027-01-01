@@ -16,7 +16,7 @@ A native Android app that combines live internet radio with a full podcast playe
 - Home-screen genre discovery based on interests picked during onboarding
 
 **Podcasts**
-- Search and subscribe (via Apple's iTunes Search API), paginated episode lists for shows with large back-catalogs
+- Search and subscribe (via Apple's iTunes Search API, or your own [podcast-api](https://github.com/Derek-Wooters/podcast-api) server), paginated episode lists for shows with large back-catalogs
 - Resume-where-you-left-off, adjustable playback speed, draggable seek bar
 - Downloads for offline listening, an "Up Next" queue, playlists
 - **OPML import/export** to migrate subscriptions to/from other podcast apps
@@ -79,3 +79,12 @@ Requires a `local.properties` with your Android SDK location (standard Android S
 ## License
 
 Mozilla Public License 2.0 — see [`LICENSE`](LICENSE).
+
+## Self-hosted podcast search (optional)
+
+Run [podcast-api](https://github.com/Derek-Wooters/podcast-api), then add its https address to
+`local.properties` and rebuild:
+
+    podcastApiUrl=https://your-server.example:8443
+
+The app falls back to Apple when the server can't be reached or has no match.
