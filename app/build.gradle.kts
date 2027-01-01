@@ -15,6 +15,16 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// Optional self-hosted podcast search server, set as podcastApiUrl in local.properties
+// (gitignored, so a private address stays out of the repository). Blank means Apple only.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val podcastApiUrl: String = localProperties.getProperty("podcastApiUrl", "").trim()
+
 android {
     namespace = "com.easyradio.app"
     compileSdk = 37
@@ -26,6 +36,7 @@ android {
         versionCode = 1
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "PODCAST_API_URL", "\"$podcastApiUrl\"")
     }
 
     signingConfigs {
@@ -55,6 +66,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

@@ -16,7 +16,7 @@ A native Android app that combines live internet radio with a full podcast playe
 - Home-screen genre discovery based on interests picked during onboarding
 
 **Podcasts**
-- Search and subscribe (via Apple's iTunes Search API), paginated episode lists for shows with large back-catalogs
+- Search and subscribe (via Apple's iTunes Search API, or your own [podcast-api](https://github.com/Derek-Wooters/podcast-api) server), paginated episode lists for shows with large back-catalogs
 - Resume-where-you-left-off, adjustable playback speed, draggable seek bar
 - Downloads for offline listening, an "Up Next" queue, playlists
 - **OPML import/export** to migrate subscriptions to/from other podcast apps
@@ -69,6 +69,23 @@ docs/           Design references, tech-stack notes, future-enhancements log
 ```
 
 Requires a `local.properties` with your Android SDK location (standard Android Studio setup). No API keys are needed — Radio-Browser and the iTunes Search API are both key-less.
+
+## Self-hosted podcast search (optional)
+
+Apple's podcast search often misses partial or misspelled names. To get better results, you can
+run your own search server with [podcast-api](https://github.com/Derek-Wooters/podcast-api), a
+small Go service built on the free [Podcast Index](https://podcastindex.org) database.
+
+1. Set up the server by following the
+   [podcast-api README](https://github.com/Derek-Wooters/podcast-api#readme). It includes scripts
+   for Debian with Tailscale, and needs about 20 GB of free disk.
+2. Make sure your phone can reach it over **https** (Android blocks plain http).
+3. Add the address to `local.properties`, then rebuild the app:
+
+       podcastApiUrl=https://your-server.example:8443
+
+Without this setting the app uses Apple's search. With it, Apple is still used when your server
+can't be reached or has no match.
 
 ## Testing
 

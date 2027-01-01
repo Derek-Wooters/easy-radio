@@ -29,9 +29,11 @@ class PodcastRepository(
     private val queueDao: QueueDao = NoOpQueueDao,
     private val bookmarkDao: BookmarkDao = NoOpBookmarkDao,
     private val smartPlaylistDao: SmartPlaylistDao = NoOpSmartPlaylistDao,
+    private val selfHostedApi: ItunesSearchApi? = null,
 ) {
     companion object {
         const val EPISODE_PAGE_SIZE = 50
+        private const val SEARCH_LIMIT = 50
     }
 
     /**
@@ -41,23 +43,29 @@ class PodcastRepository(
      */
     private val feedCache = mutableMapOf<String, List<Episode>>()
 
+    /**
+     * Searches the self-hosted server when one is configured, keeping its ranking. Apple is used
+     * without one, when it can't be reached, and when it has no match (its data is rebuilt
+     * periodically, so Apple may know a brand-new show first).
+     */
     suspend fun search(query: String): List<Podcast> {
         if (query.isBlank()) return emptyList()
 
-        return try {
-            // A larger raw pool than the default gives PodcastSearchRanking more to work with --
-            // Apple's own relevance order can otherwise bury an exact title match for a partial
-            // or slightly misspelled query well past its default page.
-            val results = itunesApi.searchPodcasts(term = query, limit = 50).results
+        val own = selfHostedApi?.let { searchWith(it, query) }.orEmpty()
+        return own.ifEmpty { searchWith(itunesApi, query) }
+    }
+
+    /** Results from [api], or an empty list if the request fails. */
+    private suspend fun searchWith(api: ItunesSearchApi, query: String): List<Podcast> =
+        try {
+            api.searchPodcasts(term = query, limit = SEARCH_LIMIT).results
                 .mapNotNull { it.toPodcastOrNull() }
                 .distinctBy { it.id }
-            PodcastSearchRanking.rank(results, query)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             emptyList()
         }
-    }
 
     fun subscribedPodcasts(): Flow<List<Podcast>> =
         podcastDao.observeAll().map { list -> list.map { it.toPodcast() } }

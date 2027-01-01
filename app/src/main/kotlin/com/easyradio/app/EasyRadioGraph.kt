@@ -95,6 +95,7 @@ object EasyRadioGraph {
         )
         return PodcastRepository(
             itunesApi = ItunesSearchApiFactory.create(),
+            selfHostedApi = ItunesSearchApiFactory.createSelfHosted(BuildConfig.PODCAST_API_URL),
             fetchFeed = PodcastFeedFetcher(ItunesSearchApiFactory.defaultClient())::fetch,
             podcastDao = database.podcastDao(),
             episodeDao = database.episodeDao(),

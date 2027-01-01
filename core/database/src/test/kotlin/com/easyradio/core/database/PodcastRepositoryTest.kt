@@ -233,6 +233,54 @@ class PodcastRepositoryTest {
         assertThat(repository.search("test")).isEmpty()
     }
 
+    private fun found(vararg titles: String) = ItunesSearchResponseDto(
+        results = titles.map { ItunesPodcastDto(collectionName = it, feedUrl = "https://example.com/$it.xml") },
+    )
+
+    private fun repositoryWith(apple: ItunesSearchApi, selfHosted: ItunesSearchApi?) =
+        PodcastRepository(apple, { "" }, FakePodcastDao(), FakeEpisodeDao(), selfHostedApi = selfHosted)
+
+    @Test
+    fun `search uses the self-hosted server and keeps its order`() = runTest {
+        val apple = FakeItunesSearchApi(result = found("apple"))
+        val server = FakeItunesSearchApi(result = found("companion", "michael"))
+
+        val results = repositoryWith(apple, server).search("michael")
+
+        assertThat(results.map { it.title }).containsExactly("companion", "michael").inOrder()
+        assertThat(apple.lastTerm).isNull()
+    }
+
+    @Test
+    fun `search falls back to apple when the self-hosted server fails`() = runTest {
+        val apple = FakeItunesSearchApi(result = found("apple"))
+        val server = FakeItunesSearchApi(error = java.io.IOException("unreachable"))
+
+        val results = repositoryWith(apple, server).search("show")
+
+        assertThat(results.map { it.title }).containsExactly("apple")
+    }
+
+    @Test
+    fun `search falls back to apple when the self-hosted server finds nothing`() = runTest {
+        val apple = FakeItunesSearchApi(result = found("brand-new"))
+
+        val results = repositoryWith(apple, FakeItunesSearchApi()).search("brand-new")
+
+        assertThat(results.map { it.title }).containsExactly("brand-new")
+    }
+
+    @Test
+    fun `search does not fall back to apple when the search is cancelled`() = runTest {
+        val apple = FakeItunesSearchApi(result = found("apple"))
+        val server = FakeItunesSearchApi(error = kotlin.coroutines.cancellation.CancellationException("typed again"))
+
+        val outcome = runCatching { repositoryWith(apple, server).search("show") }
+
+        assertThat(outcome.exceptionOrNull()).isInstanceOf(kotlin.coroutines.cancellation.CancellationException::class.java)
+        assertThat(apple.lastTerm).isNull()
+    }
+
     @Test
     fun `subscribe stores the podcast and fetches its episodes`() = runTest {
         val podcastDao = FakePodcastDao()
